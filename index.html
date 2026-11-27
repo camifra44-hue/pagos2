@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Mi Ruta · Pago Diario</title>
+<style>
+:root{--bg:#f4f6f8;--cd:#fff;--tx:#18202a;--mu:#667085;--bd:#e1e5ea;--pr:#0f766e;--pt:#fff;--ok:#15803d;--bad:#b91c1c;--wn:#b45309;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11151a;--cd:#1a2028;--tx:#e8ecf1;--mu:#98a2b3;--bd:#2c3540;--pr:#2dd4bf;--pt:#06201c;--ok:#4ade80;--bad:#f87171;--wn:#fbbf24;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#11151a;--cd:#1a2028;--tx:#e8ecf1;--mu:#98a2b3;--bd:#2c3540;--pr:#2dd4bf;--pt:#06201c;--ok:#4ade80;--bad:#f87171;--wn:#fbbf24;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;padding-bottom:78px}
+header{padding:14px 14px 4px;display:flex;justify-content:space-between;align-items:baseline}
+h1{font-size:19px;margin:0}h2{font-size:16px;margin:14px 0 6px}.mu{color:var(--mu);font-size:13px}
+main{max-width:720px;margin:auto;padding:8px 12px}
+.card{background:var(--cd);border:1px solid var(--bd);border-radius:12px;padding:11px 12px;margin:8px 0}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.sp{justify-content:space-between}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}.g3{grid-template-columns:repeat(3,1fr)}
+.k{background:var(--cd);border:1px solid var(--bd);border-radius:12px;padding:10px}.k b{display:block;font-size:18px}
+input,select,textarea{width:100%;padding:10px;border:1px solid var(--bd);border-radius:9px;background:var(--bg);color:var(--tx);font:inherit}
+label{display:block;font-size:12px;color:var(--mu);margin:8px 0 3px}
+button{font:inherit;border:1px solid var(--bd);background:var(--cd);color:var(--tx);padding:8px 12px;border-radius:9px;cursor:pointer}
+.b{background:var(--pr);color:var(--pt);border-color:var(--pr);font-weight:600}.d{color:var(--bad)}
+.chip{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--bd);white-space:nowrap}
+.ok{color:var(--ok);border-color:var(--ok)}.bad{color:var(--bad);border-color:var(--bad)}.wn{color:var(--wn);border-color:var(--wn)}
+.f button.on{background:var(--pr);color:var(--pt)}
+#nav{position:fixed;left:0;right:0;bottom:0;display:flex;background:var(--cd);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom,0px)}
+#nav button{flex:1;border:0;border-radius:0;background:none;font-size:11px;padding:8px 2px;color:var(--mu)}#nav button span{display:block;font-size:19px}#nav .on{color:var(--pr);font-weight:700}
+dialog{border:1px solid var(--bd);border-radius:14px;background:var(--cd);color:var(--tx);width:min(94vw,480px);max-height:88vh;padding:14px}dialog::backdrop{background:#0008}
+.bar{height:8px;background:var(--bd);border-radius:9px;overflow:hidden}.bar i{display:block;height:100%;background:var(--pr)}
+.ov{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:5px 4px;border-bottom:1px solid var(--bd);text-align:left}
+</style></head><body>
+<header><h1 id="ttl">🛵 Mi Ruta</h1><span class="mu" id="dt"></span></header>
+<main id="v"></main><nav id="nav"></nav><dialog id="m"></dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script>
+const $=q=>document.querySelector(q);
+let db={clients:[],loans:[],pays:[],exps:[],name:'Mi Ruta'};
+try{const s=localStorage.getItem('ruta_v1');if(s)db=Object.assign(db,JSON.parse(s))}catch(e){}
+const save=()=>{try{localStorage.setItem('ruta_v1',JSON.stringify(db))}catch(e){}};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,5);
+const iso=d=>{const x=new Date(d);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
+const today=()=>iso(new Date());const D=s=>new Date(s+'T12:00:00');
+const $$=n=>'$'+Math.round(n||0).toLocaleString('es-CO');
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const cl=id=>db.clients.find(c=>c.id==id)||{name:'(eliminado)',phone:'',addr:''};
+const paid=l=>db.pays.filter(p=>p.lid==l.id).reduce((a,p)=>a+p.amt,0);
+const bal=l=>l.total-paid(l);
+const fd=s=>D(s).toLocaleDateString('es-CO',{day:'2-digit',month:'short'});
+function dueCount(l,date){let c=0,d=D(l.start);const e=D(date);while(c<l.n){d.setDate(d.getDate()+1);if(d>e)break;if(l.skip&&d.getDay()==0)continue;c++}return c}
+function endDate(l){let c=0,d=D(l.start);while(c<l.n){d.setDate(d.getDate()+1);if(l.skip&&d.getDay()==0)continue;c++}return iso(d)}
+function info(l){const t=today(),p=paid(l),exp=Math.min(l.n,dueCount(l,t))*l.quota,mora=Math.max(0,Math.min(exp-p,l.total-p));
+ const pt=db.pays.filter(x=>x.lid==l.id&&x.date==t);return{p,b:l.total-p,mora,dias:Math.ceil(mora/l.quota-1e-9),pt:pt.reduce((a,x)=>a+x.amt,0),vis:pt.length>0}}
+const wa=p=>{p=String(p||'').replace(/\D/g,'');return p.length==10?'57'+p:p};
+let tab='hoy',flt='todos',cajaD=today();
+const tabs=[['hoy','Hoy','☀️'],['cli','Clientes','👥'],['pre','Préstamos','💵'],['caja','Caja','🧾'],['mas','Más','⚙️']];
+function go(t){tab=t;render();scrollTo(0,0)}
+function render(){$('#ttl').textContent='🛵 '+db.name;$('#dt').textContent=new Date().toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long'});
+ $('#nav').innerHTML=tabs.map(t=>`<button class="${tab==t[0]?'on':''}" onclick="go('${t[0]}')"><span>${t[2]}</span>${t[1]}</button>`).join('');
+ $('#v').innerHTML=({hoy:vHoy,cli:vCli,pre:vPre,caja:vCaja,mas:vMas})[tab]()}
+const M=$('#m');const modal=h=>{M.innerHTML=h;if(!M.open)M.showModal()};const closeM=()=>{M.close();render()};
+const fld=(id,lb,v='',t='text',x='')=>`<label>${lb}</label><input id="${id}" type="${t}" value="${esc(v)}" ${x}>`;
+const val=id=>$('#'+id).value;
+
+/* ---------- HOY ---------- */
+function vHoy(){const t=today();
+ const rows=db.loans.filter(l=>bal(l)>0.5).map(l=>({l,c:cl(l.cid),i:info(l)})).sort((a,b)=>(a.c.ord||999)-(b.c.ord||999)||(a.c.name||'').localeCompare(b.c.name||''));
+ const cob=db.pays.filter(p=>p.date==t).reduce((a,p)=>a+p.amt,0),pen=rows.reduce((a,r)=>a+r.i.mora,0);
+ const meta=cob+pen,vis=rows.filter(r=>r.i.vis||r.i.mora<=0).length;
+ let L=rows;if(flt=='pend')L=rows.filter(r=>r.i.mora>0);if(flt=='cob')L=rows.filter(r=>r.i.pt>0);if(flt=='mora')L=rows.filter(r=>r.i.dias>=2);
+ const fb=(k,n)=>`<button class="${flt==k?'on':''}" onclick="flt='${k}';render()">${n}</button>`;
+ return `<div class="grid g3"><div class="k"><span class="mu">Cobrado</span><b style="color:var(--ok)">${$$(cob)}</b></div><div class="k"><span class="mu">Pendiente</span><b style="color:var(--wn)">${$$(pen)}</b></div><div class="k"><span class="mu">Meta hoy</span><b>${$$(meta)}</b></div></div>
+ <div class="card"><div class="row sp mu"><span>Avance de la ruta</span><span>${vis}/${rows.length} clientes</span></div><div class="bar" style="margin-top:6px"><i style="width:${meta?Math.min(100,cob/meta*100):0}%"></i></div></div>
+ <div class="row f" style="margin:6px 0">${fb('todos','Todos')}${fb('pend','Pendientes')}${fb('cob','Cobrados')}${fb('mora','En mora')}</div>`+
+ (L.map(r=>{const{l,c,i}=r;const st=i.mora<=0?`<span class="chip ok">${i.pt>0?'✓ Pagó':'Al día'}</span>`:i.dias>=2?`<span class="chip bad">Mora ${i.dias} cuotas</span>`:`<span class="chip wn">Pendiente</span>`;
+ return `<div class="card"><div class="row sp"><b>${c.ord?c.ord+'. ':''}${esc(c.name)}</b>${st}</div>
+ <div class="mu">${esc(c.addr)}</div>
+ <div class="row sp" style="margin:6px 0"><span>Cuota <b>${$$(l.quota)}</b></span><span>Debe <b>${$$(i.b)}</b></span>${i.mora>0?`<span class="d">A cobrar <b>${$$(i.mora)}</b></span>`:''}</div>
+ <div class="row"><button class="b" onclick="payForm('${l.id}')">Cobrar</button>${c.phone?`<a href="tel:${esc(c.phone)}"><button>📞</button></a><a href="https://wa.me/${wa(c.phone)}?text=${encodeURIComponent('Hola '+c.name+', recuerde su cuota de hoy de '+$$(i.mora||l.quota)+'. Gracias.')}" target="_blank"><button>💬</button></a>`:''}${c.addr?`<a href="https://www.google.com/maps/search/${encodeURIComponent(c.addr+' Valledupar')}" target="_blank"><button>📍</button></a>`:''}<button onclick="ldet('${l.id}')">Detalle</button></div></div>`}).join('')||`<p class="mu">No hay clientes en esta lista. Crea clientes y préstamos para empezar.</p>`)}
+
+function payForm(id,pid){const l=db.loans.find(x=>x.id==id),i=info(l),c=cl(l.cid);
+ modal(`<h2>Cobro · ${esc(c.name)}</h2><p class="mu">Debe ${$$(i.b)} · Cuota ${$$(l.quota)} · A cobrar hoy ${$$(i.mora)}</p>
+ ${fld('pa','Valor recibido',Math.round(Math.min(i.b,i.mora>0?i.mora:l.quota)),'number','inputmode="numeric"')}${fld('pd','Fecha',today(),'date')}${fld('pn','Nota (opcional)')}
+ <div class="row" style="margin-top:12px"><button class="b" onclick="savePay('${id}',1)">Guardar pago</button><button onclick="savePay('${id}',0)">No pagó</button><button onclick="closeM()">Cancelar</button></div>`)}
+function savePay(id,ok){const a=ok?Math.max(0,+val('pa')||0):0;if(ok&&a<=0)return alert('Escribe un valor');
+ db.pays.push({id:uid(),lid:id,date:val('pd'),amt:a,note:val('pn')||(ok?'':'No pagó')});save();closeM()}
+
+/* ---------- CLIENTES ---------- */
+function listCli(){const s=($('#qs')?$('#qs').value:'').toLowerCase();
+ return db.clients.filter(c=>(c.name+c.phone+c.addr).toLowerCase().includes(s)).sort((a,b)=>(a.ord||999)-(b.ord||999)||a.name.localeCompare(b.name)).map(c=>{
+ const ls=db.loans.filter(l=>l.cid==c.id&&bal(l)>0.5),b=ls.reduce((a,l)=>a+bal(l),0),mo=ls.reduce((a,l)=>a+info(l).dias,0);
+ return `<div class="card" onclick="cliDet('${c.id}')"><div class="row sp"><b>${c.ord?c.ord+'. ':''}${esc(c.name)}</b>${mo>=2?'<span class="chip bad">En mora</span>':ls.length?'<span class="chip ok">Activo</span>':'<span class="chip">Sin deuda</span>'}</div><div class="mu">${esc(c.phone)} · ${esc(c.addr)}</div>${b?`<div>Debe <b>${$$(b)}</b></div>`:''}</div>`}).join('')||'<p class="mu">Sin clientes.</p>'}
+function vCli(){return `<div class="row"><input id="qs" style="flex:1" placeholder="Buscar cliente..." oninput="$('#lst').innerHTML=listCli()"><button class="b" onclick="cliForm()">+ Nuevo</button></div><div id="lst">${listCli()}</div>`}
+function cliForm(id){const c=db.clients.find(x=>x.id==id)||{};
+ modal(`<h2>${id?'Editar':'Nuevo'} cliente</h2>${fld('cn','Nombre',c.name)}${fld('cp','Teléfono / WhatsApp',c.phone,'tel')}${fld('ca','Dirección / referencia',c.addr)}${fld('co','Orden en la ruta (número)',c.ord||'','number')}${fld('cdoc','Cédula',c.doc)}${fld('cno','Notas',c.notes)}
+ <div class="row" style="margin-top:12px"><button class="b" onclick="saveCli('${id||''}')">Guardar</button><button onclick="closeM()">Cancelar</button></div>`)}
+function saveCli(id){const n=val('cn').trim();if(!n)return alert('Falta el nombre');
+ const o={name:n,phone:val('cp'),addr:val('ca'),ord:+val('co')||0,doc:val('cdoc'),notes:val('cno')};
+ if(id)Object.assign(cl(id),o);else db.clients.push({id:uid(),...o});save();closeM()}
+function cliDet(id){const c=cl(id),ls=db.loans.filter(l=>l.cid==id);
+ modal(`<h2>${esc(c.name)}</h2><p class="mu">${esc(c.phone)} · ${esc(c.addr)}<br>CC ${esc(c.doc||'—')} · ${esc(c.notes||'')}</p>
+ <div class="row"><button class="b" onclick="preForm('${id}')">+ Préstamo</button><button onclick="cliForm('${id}')">Editar</button><button class="d" onclick="delCli('${id}')">Eliminar</button><button onclick="closeM()">Cerrar</button></div>
+ <h2>Préstamos</h2>${ls.map(l=>`<div class="card" onclick="ldet('${l.id}')">${fd(l.start)} · ${$$(l.cap)} · <b>${bal(l)>0.5?'Debe '+$$(bal(l)):'Pagado ✓'}</b></div>`).join('')||'<p class="mu">Sin préstamos.</p>'}`)}
+function delCli(id){if(db.loans.some(l=>l.cid==id))return alert('Primero elimina sus préstamos.');if(confirm('¿Eliminar cliente?')){db.clients=db.clients.filter(c=>c.id!=id);save();closeM()}}
+
+/* ---------- PRÉSTAMOS ---------- */
+function vPre(){const a=db.loans.filter(l=>bal(l)>0.5),z=db.loans.filter(l=>bal(l)<=0.5);
+ const row=l=>{const i=info(l);return `<div class="card" onclick="ldet('${l.id}')"><div class="row sp"><b>${esc(cl(l.cid).name)}</b><span class="mu">${$$(l.cap)} · ${l.n} cuotas</span></div><div class="bar" style="margin:6px 0"><i style="width:${Math.min(100,i.p/l.total*100)}%"></i></div><div class="row sp mu"><span>Pagado ${$$(i.p)}</span><span>Debe ${$$(i.b)}</span><span>Vence ${fd(endDate(l))}</span></div></div>`};
+ return `<div class="row sp"><h2 style="margin:6px 0">Activos (${a.length})</h2><button class="b" onclick="preForm()">+ Nuevo préstamo</button></div>${a.map(row).join('')||'<p class="mu">Sin préstamos activos.</p>'}<h2>Terminados (${z.length})</h2>${z.slice().reverse().slice(0,30).map(row).join('')}`}
+function preForm(cid){if(!db.clients.length)return alert('Primero crea un cliente.');
+ modal(`<h2>Nuevo préstamo</h2><label>Cliente</label><select id="lc">${db.clients.map(c=>`<option value="${c.id}" ${c.id==cid?'selected':''}>${esc(c.name)}</option>`).join('')}</select>
+ ${fld('lm','Capital prestado','','number','inputmode="numeric" oninput="prev()"')}${fld('lr','Interés total (%)',20,'number','oninput="prev()"')}${fld('ln','Número de cuotas (días)',24,'number','oninput="prev()"')}${fld('ls','Fecha de entrega',today(),'date','oninput="prev()"')}
+ <label><input type="checkbox" id="lk" checked style="width:auto" onchange="prev()"> No cobrar domingos</label><div class="card" id="pv"></div>
+ <div class="row"><button class="b" onclick="saveLoan()">Entregar préstamo</button><button onclick="closeM()">Cancelar</button></div>`);prev()}
+function calc(){const cap=+val('lm')||0,r=+val('lr')||0,n=Math.max(1,+val('ln')||1),q=Math.ceil(cap*(1+r/100)/n/50)*50;return{cap,n,quota:q,total:q*n,start:val('ls'),skip:$('#lk').checked}}
+function prev(){const x=calc();$('#pv').innerHTML=x.cap?`Cuota diaria: <b>${$$(x.quota)}</b> (redondeada a $50)<br>Total a pagar: <b>${$$(x.total)}</b> · Ganancia: <b>${$$(x.total-x.cap)}</b><br>Termina: ${x.start?fd(endDate({start:x.start,n:x.n,skip:x.skip})):''}`:'Escribe el capital'}
+function saveLoan(){const x=calc();if(x.cap<=0)return alert('Escribe el capital');db.loans.push({id:uid(),cid:val('lc'),...x});save();closeM()}
+function ldet(id){const l=db.loans.find(x=>x.id==id),i=info(l),ps=db.pays.filter(p=>p.lid==id).sort((a,b)=>b.date.localeCompare(a.date));
+ modal(`<h2>${esc(cl(l.cid).name)}</h2><div class="grid"><div class="k mu">Capital<b>${$$(l.cap)}</b></div><div class="k mu">Total a pagar<b>${$$(l.total)}</b></div><div class="k mu">Cuota diaria<b>${$$(l.quota)}</b></div><div class="k mu">Debe<b>${$$(i.b)}</b></div></div>
+ <p class="mu">Entrega ${fd(l.start)} · ${l.n} cuotas · vence ${fd(endDate(l))}${l.skip?' · sin domingos':''}${i.mora>0?` · <span class="d">En mora ${$$(i.mora)}</span>`:''}</p>
+ <div class="row"><button class="b" onclick="payForm('${id}')">Cobrar</button><button onclick="preForm('${l.cid}')">Renovar</button><button class="d" onclick="delLoan('${id}')">Eliminar</button><button onclick="closeM()">Cerrar</button></div>
+ <h2>Historial de pagos</h2><div class="ov"><table>${ps.map(p=>`<tr><td>${fd(p.date)}</td><td><b>${$$(p.amt)}</b></td><td class="mu">${esc(p.note)}</td><td><button class="d" onclick="delPay('${p.id}','${id}')">✕</button></td></tr>`).join('')||'<tr><td class="mu">Sin pagos</td></tr>'}</table></div>`)}
+function delPay(p,l){if(confirm('¿Borrar este registro?')){db.pays=db.pays.filter(x=>x.id!=p);save();ldet(l)}}
+function delLoan(id){if(confirm('¿Eliminar préstamo y todos sus pagos?')){db.loans=db.loans.filter(l=>l.id!=id);db.pays=db.pays.filter(p=>p.lid!=id);save();closeM()}}
+
+/* ---------- CAJA ---------- */
+function cajaDay(d){const s=(a,f)=>a.filter(f).reduce((t,x)=>t+(x.amt??x.cap),0);
+ const c=s(db.pays,p=>p.date==d),pr=s(db.loans,l=>l.start==d),g=s(db.exps,e=>e.date==d&&e.t=='g'),a=s(db.exps,e=>e.date==d&&e.t=='a');return{c,pr,g,a,n:c+a-pr-g}}
+function vCaja(){const x=cajaDay(cajaD),all=db.pays.reduce((t,p)=>t+p.amt,0)+db.exps.reduce((t,e)=>t+(e.t=='a'?e.amt:-e.amt),0)-db.loans.reduce((t,l)=>t+l.cap,0);
+ const ex=db.exps.filter(e=>e.date==cajaD);
+ return `<div class="row"><input type="date" value="${cajaD}" style="flex:1" onchange="cajaD=this.value;render()"><button onclick="expForm('g')">− Gasto</button><button onclick="expForm('a')">+ Aporte</button></div>
+ <div class="grid" style="margin-top:8px"><div class="k mu">Cobrado<b style="color:var(--ok)">${$$(x.c)}</b></div><div class="k mu">Prestado<b>${$$(x.pr)}</b></div><div class="k mu">Gastos<b style="color:var(--bad)">${$$(x.g)}</b></div><div class="k mu">Aportes / base<b>${$$(x.a)}</b></div></div>
+ <div class="card row sp"><span>Resultado del día</span><b style="font-size:20px;color:${x.n>=0?'var(--ok)':'var(--bad)'}">${$$(x.n)}</b></div>
+ <div class="card row sp"><span>Efectivo acumulado en caja</span><b>${$$(all)}</b></div>
+ <h2>Movimientos del día</h2>${ex.map(e=>`<div class="card row sp"><span>${e.t=='g'?'🔻':'🔺'} ${esc(e.desc)}</span><span><b>${$$(e.amt)}</b> <button class="d" onclick="delExp('${e.id}')">✕</button></span></div>`).join('')||'<p class="mu">Sin gastos ni aportes este día.</p>'}`}
+function expForm(t){modal(`<h2>${t=='g'?'Registrar gasto':'Aporte / base de caja'}</h2>${fld('ed','Descripción',t=='g'?'Gasolina':'Base del día')}${fld('ea','Valor','','number','inputmode="numeric"')}${fld('ef','Fecha',cajaD,'date')}<div class="row" style="margin-top:12px"><button class="b" onclick="saveExp('${t}')">Guardar</button><button onclick="closeM()">Cancelar</button></div>`)}
+function saveExp(t){const a=+val('ea');if(!a)return alert('Escribe el valor');db.exps.push({id:uid(),t,desc:val('ed'),amt:a,date:val('ef')});save();closeM()}
+function delExp(id){if(confirm('¿Borrar?')){db.exps=db.exps.filter(e=>e.id!=id);save();render()}}
+
+/* ---------- MÁS ---------- */
+function vMas(){const act=db.loans.filter(l=>bal(l)>0.5),cartera=act.reduce((a,l)=>a+bal(l),0),calle=act.reduce((a,l)=>a+l.cap*(bal(l)/l.total),0);
+ const gan=db.loans.reduce((a,l)=>a+Math.max(0,paid(l)-l.cap),0);
+ const mo=act.map(l=>({l,i:info(l)})).filter(r=>r.i.dias>=2).sort((a,b)=>b.i.mora-a.i.mora);
+ const days=[...Array(7)].map((_,k)=>{const d=new Date();d.setDate(d.getDate()-6+k);const s=iso(d);return{s,v:db.pays.filter(p=>p.date==s).reduce((a,p)=>a+p.amt,0)}}),mx=Math.max(1,...days.map(d=>d.v));
+ return `<div class="grid"><div class="k mu">Cartera por cobrar<b>${$$(cartera)}</b></div><div class="k mu">Capital en la calle<b>${$$(calle)}</b></div><div class="k mu">Ganancia ya cobrada<b style="color:var(--ok)">${$$(gan)}</b></div><div class="k mu">Préstamos activos<b>${act.length}</b></div></div>
+ <h2>Cobros últimos 7 días</h2><div class="card row" style="align-items:end;height:120px">${days.map(d=>`<div style="flex:1;text-align:center" class="mu"><div style="background:var(--pr);height:${d.v/mx*70}px;border-radius:4px 4px 0 0"></div>${fd(d.s).split(' ')[0]}<br>${d.v?Math.round(d.v/1000)+'k':''}</div>`).join('')}</div>
+ <h2>Clientes en mora (${mo.length})</h2>${mo.map(r=>`<div class="card row sp" onclick="ldet('${r.l.id}')"><span>${esc(cl(r.l.cid).name)}</span><span class="d"><b>${$$(r.i.mora)}</b> · ${r.i.dias} cuotas</span></div>`).join('')||'<p class="mu">Nadie en mora 🎉</p>'}
+ <h2>Ajustes y respaldo</h2><div class="card">${fld('rn','Nombre de la ruta',db.name,'text','onchange="db.name=this.value;save();render()"')}
+ <p class="mu">Tus datos se guardan solo en este navegador. Descarga el respaldo en Excel con frecuencia (por ejemplo cada noche).</p>
+ <div class="row"><button class="b" onclick="xlsExport()">⬇️ Descargar respaldo en Excel</button><button onclick="$('#xf').click()">⬆️ Restaurar desde Excel</button><button class="d" onclick="wipe()">Borrar todo</button></div>
+ <input id="xf" type="file" accept=".xlsx" style="display:none" onchange="xlsImport(this.files[0])"><p class="mu" id="bkmsg"></p></div>`}
+const msg=t=>{const e=$('#bkmsg');if(e)e.textContent=t};
+async function xlsExport(){const dl=window.claude?await claude.use('downloads'):null;if(!dl||!window.XLSX)return msg('La descarga no está disponible en esta vista.');
+ const nm=id=>cl(id).name,lm=id=>db.loans.find(l=>l.id==id);
+ const wb=XLSX.utils.book_new(),add=(n,a)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(a),n);
+ add('Clientes',db.clients.map(c=>({id:c.id,Nombre:c.name,Telefono:c.phone,Direccion:c.addr,Orden:c.ord,Cedula:c.doc,Notas:c.notes})));
+ add('Prestamos',db.loans.map(l=>({id:l.id,ClienteId:l.cid,Cliente:nm(l.cid),Capital:l.cap,Cuotas:l.n,CuotaDiaria:l.quota,Total:l.total,Inicio:l.start,SinDomingos:l.skip?1:0,Pagado:paid(l),Debe:bal(l)})));
+ add('Pagos',db.pays.map(p=>({id:p.id,PrestamoId:p.lid,Cliente:lm(p.lid)?nm(lm(p.lid).cid):'',Fecha:p.date,Valor:p.amt,Nota:p.note})));
+ add('Caja',db.exps.map(e=>({id:e.id,Tipo:e.t=='g'?'gasto':'aporte',Descripcion:e.desc,Valor:e.amt,Fecha:e.date})));
+ add('Config',[{Nombre:db.name}]);
+ const buf=XLSX.write(wb,{bookType:'xlsx',type:'array'});
+ try{await dl.save({filename:'respaldo-ruta-'+today()+'.xlsx',data:buf});msg('Respaldo guardado ✓')}catch(e){msg(e&&e.code=='declined'?'Descarga cancelada.':'No se pudo guardar ('+(e&&e.code||'error')+')')}}
+function xlsImport(f){if(!f)return;const r=new FileReader();r.onload=()=>{try{const wb=XLSX.read(r.result,{type:'array'}),g=n=>XLSX.utils.sheet_to_json(wb.Sheets[n]||{},{defval:''});
+ const o={clients:g('Clientes').map(c=>({id:String(c.id),name:String(c.Nombre),phone:String(c.Telefono),addr:String(c.Direccion),ord:+c.Orden||0,doc:String(c.Cedula),notes:String(c.Notas)})),
+ loans:g('Prestamos').map(l=>({id:String(l.id),cid:String(l.ClienteId),cap:+l.Capital,n:+l.Cuotas,quota:+l.CuotaDiaria,total:+l.Total,start:String(l.Inicio),skip:+l.SinDomingos==1})),
+ pays:g('Pagos').map(p=>({id:String(p.id),lid:String(p.PrestamoId),date:String(p.Fecha),amt:+p.Valor,note:String(p.Nota)})),
+ exps:g('Caja').map(e=>({id:String(e.id),t:e.Tipo=='gasto'?'g':'a',desc:String(e.Descripcion),amt:+e.Valor,date:String(e.Fecha)})),name:String((g('Config')[0]||{}).Nombre||'Mi Ruta')};
+ if(!o.clients.length&&!o.loans.length)throw 0;
+ if(confirm('Esto reemplaza los datos actuales por los del Excel. ¿Continuar?')){db=o;save();render()}}catch(e){msg('El archivo no es un respaldo válido.')}};r.readAsArrayBuffer(f)}
+function wipe(){if(confirm('¿Borrar TODOS los datos?')&&confirm('Esta acción no se puede deshacer. ¿Seguro?')){db={clients:[],loans:[],pays:[],exps:[],name:'Mi Ruta'};save();render()}}
+render();
+</script></body></html>
