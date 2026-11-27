@@ -123,13 +123,30 @@ function delLoan(id){if(confirm('¿Eliminar préstamo y todos sus pagos?')){db.l
 /* ---------- CAJA ---------- */
 function cajaDay(d){const s=(a,f)=>a.filter(f).reduce((t,x)=>t+(x.amt??x.cap),0);
  const c=s(db.pays,p=>p.date==d),pr=s(db.loans,l=>l.start==d),g=s(db.exps,e=>e.date==d&&e.t=='g'),a=s(db.exps,e=>e.date==d&&e.t=='a');return{c,pr,g,a,n:c+a-pr-g}}
+const cierres=()=>db.cierres=db.cierres||{};
+function baseIni(d){const k=Object.keys(cierres()).filter(x=>x<d).sort().pop();return k?cierres()[k].cont:0}
+function esperado(d){return baseIni(d)+cajaDay(d).n}
+const chipDif=x=>x==0?'<span class="chip ok">Cuadra ✓</span>':x>0?`<span class="chip wn">Sobra ${$$(x)}</span>`:`<span class="chip bad">Falta ${$$(-x)}</span>`;
+function cierreCard(){const d=cajaD,ci=cierres()[d];
+ return `<div class="card"><div class="row sp"><b>Cierre de caja</b>${ci?chipDif(ci.dif):'<span class="chip">Pendiente</span>'}</div>
+ <div class="mu" style="margin:4px 0">Base inicial ${$$(baseIni(d))} · Debes tener ${$$(esperado(d))}${ci?' · Contado '+$$(ci.cont)+(ci.ret?' · Retiro '+$$(ci.ret):''):''}</div>${ci&&ci.nota?`<div class="mu">${esc(ci.nota)}</div>`:''}
+ <div class="row"><button class="b" onclick="cierreForm()">${ci?'Editar cierre':'Cerrar caja del día'}</button>${ci?'<button class="d" onclick="delCierre()">Borrar cierre</button>':''}</div>${ci?`<p class="mu" style="margin:6px 0 0">La base del siguiente día será ${$$(ci.cont)}.</p>`:''}</div>`}
+function cierreHist(){const ks=Object.keys(cierres()).sort().reverse().slice(0,10);return ks.length?'<h2>Últimos cierres</h2>'+ks.map(k=>{const c=cierres()[k];return `<div class="card row sp" onclick="cajaD='${k}';render();scrollTo(0,0)"><span>${fd(k)} · contado <b>${$$(c.cont)}</b></span>${chipDif(c.dif)}</div>`}).join(''):''}
+function cierreForm(){const d=cajaD,c=cierres()[d]||{};
+ modal(`<h2>Cierre de caja · ${fd(d)}</h2><div class="card mu">Base inicial: <b>${$$(baseIni(d))}</b><br>Movimiento del día: <b>${$$(cajaDay(d).n)}</b><br>Debes tener: <b style="font-size:18px;color:var(--tx)">${$$(esperado(d))}</b></div>
+ ${fld('cc','Efectivo contado (lo que tienes en mano)',c.cont??'','number','inputmode="numeric" oninput="cprev()"')}${fld('cr','Retiro del dueño: dinero que sacas de la caja (opcional)',c.ret||'','number','inputmode="numeric" oninput="cprev()"')}${fld('cn2','Nota',c.nota||'')}
+ <div class="card" id="cpv"></div><div class="row"><button class="b" onclick="saveCierre()">Guardar cierre</button><button onclick="closeM()">Cancelar</button></div>`);cprev()}
+function cdiff(){return (+val('cc')||0)+(+val('cr')||0)-esperado(cajaD)}
+function cprev(){const x=cdiff();$('#cpv').innerHTML=val('cc')===''?'Cuenta el efectivo y escríbelo':x==0?'<b style="color:var(--ok)">✓ La caja cuadra</b>':x>0?`Sobran <b style="color:var(--wn)">${$$(x)}</b>`:`Faltan <b class="d">${$$(-x)}</b>`}
+function saveCierre(){if(val('cc')==='')return alert('Escribe el efectivo contado');cierres()[cajaD]={cont:+val('cc'),ret:+val('cr')||0,nota:val('cn2'),dif:cdiff(),esp:esperado(cajaD)};save();closeM()}
+function delCierre(){if(confirm('¿Borrar el cierre de este día?')){delete cierres()[cajaD];save();render()}}
 function vCaja(){const x=cajaDay(cajaD),all=db.pays.reduce((t,p)=>t+p.amt,0)+db.exps.reduce((t,e)=>t+(e.t=='a'?e.amt:-e.amt),0)-db.loans.reduce((t,l)=>t+l.cap,0);
  const ex=db.exps.filter(e=>e.date==cajaD);
  return `<div class="row"><input type="date" value="${cajaD}" style="flex:1" onchange="cajaD=this.value;render()"><button onclick="expForm('g')">− Gasto</button><button onclick="expForm('a')">+ Aporte</button></div>
  <div class="grid" style="margin-top:8px"><div class="k mu">Cobrado<b style="color:var(--ok)">${$$(x.c)}</b></div><div class="k mu">Prestado<b>${$$(x.pr)}</b></div><div class="k mu">Gastos<b style="color:var(--bad)">${$$(x.g)}</b></div><div class="k mu">Aportes / base<b>${$$(x.a)}</b></div></div>
  <div class="card row sp"><span>Resultado del día</span><b style="font-size:20px;color:${x.n>=0?'var(--ok)':'var(--bad)'}">${$$(x.n)}</b></div>
- <div class="card row sp"><span>Efectivo acumulado en caja</span><b>${$$(all)}</b></div>
- <h2>Movimientos del día</h2>${ex.map(e=>`<div class="card row sp"><span>${e.t=='g'?'🔻':'🔺'} ${esc(e.desc)}</span><span><b>${$$(e.amt)}</b> <button class="d" onclick="delExp('${e.id}')">✕</button></span></div>`).join('')||'<p class="mu">Sin gastos ni aportes este día.</p>'}`}
+ ${cierreCard()}<div class="card row sp"><span>Efectivo acumulado en caja</span><b>${$$(all)}</b></div>
+ <h2>Movimientos del día</h2>${ex.map(e=>`<div class="card row sp"><span>${e.t=='g'?'🔻':'🔺'} ${esc(e.desc)}</span><span><b>${$$(e.amt)}</b> <button class="d" onclick="delExp('${e.id}')">✕</button></span></div>`).join('')||'<p class="mu">Sin gastos ni aportes este día.</p>'}${cierreHist()}`}
 function expForm(t){modal(`<h2>${t=='g'?'Registrar gasto':'Aporte / base de caja'}</h2>${fld('ed','Descripción',t=='g'?'Gasolina':'Base del día')}${fld('ea','Valor','','number','inputmode="numeric"')}${fld('ef','Fecha',cajaD,'date')}<div class="row" style="margin-top:12px"><button class="b" onclick="saveExp('${t}')">Guardar</button><button onclick="closeM()">Cancelar</button></div>`)}
 function saveExp(t){const a=+val('ea');if(!a)return alert('Escribe el valor');db.exps.push({id:uid(),t,desc:val('ed'),amt:a,date:val('ef')});save();closeM()}
 function delExp(id){if(confirm('¿Borrar?')){db.exps=db.exps.filter(e=>e.id!=id);save();render()}}
@@ -154,6 +171,7 @@ async function xlsExport(){const dl=window.claude?await claude.use('downloads'):
  add('Prestamos',db.loans.map(l=>({id:l.id,ClienteId:l.cid,Cliente:nm(l.cid),Capital:l.cap,Cuotas:l.n,CuotaDiaria:l.quota,Total:l.total,Inicio:l.start,SinDomingos:l.skip?1:0,Pagado:paid(l),Debe:bal(l)})));
  add('Pagos',db.pays.map(p=>({id:p.id,PrestamoId:p.lid,Cliente:lm(p.lid)?nm(lm(p.lid).cid):'',Fecha:p.date,Valor:p.amt,Nota:p.note})));
  add('Caja',db.exps.map(e=>({id:e.id,Tipo:e.t=='g'?'gasto':'aporte',Descripcion:e.desc,Valor:e.amt,Fecha:e.date})));
+ add('Cierres',Object.keys(cierres()).sort().map(k=>{const c=cierres()[k];return{Fecha:k,Esperado:c.esp,Contado:c.cont,Retiro:c.ret,Diferencia:c.dif,Nota:c.nota}}));
  add('Config',[{Nombre:db.name}]);
  const buf=XLSX.write(wb,{bookType:'xlsx',type:'array'});
  try{await dl.save({filename:'respaldo-ruta-'+today()+'.xlsx',data:buf});msg('Respaldo guardado ✓')}catch(e){msg(e&&e.code=='declined'?'Descarga cancelada.':'No se pudo guardar ('+(e&&e.code||'error')+')')}}
@@ -161,7 +179,7 @@ function xlsImport(f){if(!f)return;const r=new FileReader();r.onload=()=>{try{co
  const o={clients:g('Clientes').map(c=>({id:String(c.id),name:String(c.Nombre),phone:String(c.Telefono),addr:String(c.Direccion),ord:+c.Orden||0,doc:String(c.Cedula),notes:String(c.Notas)})),
  loans:g('Prestamos').map(l=>({id:String(l.id),cid:String(l.ClienteId),cap:+l.Capital,n:+l.Cuotas,quota:+l.CuotaDiaria,total:+l.Total,start:String(l.Inicio),skip:+l.SinDomingos==1})),
  pays:g('Pagos').map(p=>({id:String(p.id),lid:String(p.PrestamoId),date:String(p.Fecha),amt:+p.Valor,note:String(p.Nota)})),
- exps:g('Caja').map(e=>({id:String(e.id),t:e.Tipo=='gasto'?'g':'a',desc:String(e.Descripcion),amt:+e.Valor,date:String(e.Fecha)})),name:String((g('Config')[0]||{}).Nombre||'Mi Ruta')};
+ exps:g('Caja').map(e=>({id:String(e.id),t:e.Tipo=='gasto'?'g':'a',desc:String(e.Descripcion),amt:+e.Valor,date:String(e.Fecha)})),name:String((g('Config')[0]||{}).Nombre||'Mi Ruta'),cierres:Object.fromEntries(g('Cierres').map(c=>[String(c.Fecha),{esp:+c.Esperado,cont:+c.Contado,ret:+c.Retiro||0,dif:+c.Diferencia,nota:String(c.Nota)}]))};
  if(!o.clients.length&&!o.loans.length)throw 0;
  if(confirm('Esto reemplaza los datos actuales por los del Excel. ¿Continuar?')){db=o;save();render()}}catch(e){msg('El archivo no es un respaldo válido.')}};r.readAsArrayBuffer(f)}
 function wipe(){if(confirm('¿Borrar TODOS los datos?')&&confirm('Esta acción no se puede deshacer. ¿Seguro?')){db={clients:[],loans:[],pays:[],exps:[],name:'Mi Ruta'};save();render()}}
